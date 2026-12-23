@@ -48,10 +48,11 @@ def dashboard_dag_daily():
 @dag(schedule=None, max_active_tasks=1, default_args=default_args)
 def dashboard_dag_backfill():
     @task
-    def get_dates() -> dict[str, str]:
+    def get_dates() -> dict[str, dt.date | list[str] | None]:
         context = get_current_context()
         from_date = context["dag_run"].conf.get("from_date")
         to_date = context["dag_run"].conf.get("to_date")
+        funds = context["dag_run"].conf.get("funds")
 
         min_start_date = dt.date.today() - du.relativedelta(years=1)
         min_start_date = min_start_date.replace(day=1) + du.relativedelta(months=1)
@@ -59,20 +60,25 @@ def dashboard_dag_backfill():
         max_end_date = dt.date.today() - du.relativedelta(days=1)
 
         if from_date is None and to_date is None:
-            return {"from_date": min_start_date, "to_date": max_end_date}
+            return {
+                "from_date": min_start_date,
+                "to_date": max_end_date,
+                "funds": funds,
+            }
 
         else:
             from_date = dt.datetime.strptime(from_date, "%Y-%m-%d").date()
             to_date = dt.datetime.strptime(to_date, "%Y-%m-%d").date()
-            return {"from_date": from_date, "to_date": to_date}
+            return {"from_date": from_date, "to_date": to_date, "funds": funds}
 
     dates = get_dates()
     from_date = dates["from_date"]
     to_date = dates["to_date"]
+    funds = dates["funds"]
 
     [
         [
-            ibkr_to_s3_backfill(from_date, to_date)
+            ibkr_to_s3_backfill(from_date, to_date, funds)
             >> s3_to_rds_backfill(from_date, to_date),
             calendar_etl_backfill(from_date, to_date),
         ]

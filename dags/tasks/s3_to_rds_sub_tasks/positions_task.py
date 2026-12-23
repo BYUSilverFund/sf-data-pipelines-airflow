@@ -6,7 +6,7 @@ import polars as pl
 import tools
 from airflow.sdk import task
 from aws.rds import db
-from aws.s3 import storage_options
+from aws.s3 import polars_storage_options, storage_options
 
 
 positions_schema = {
@@ -68,7 +68,7 @@ def positions_transform_and_load_daily():
         try:
             df = pl.read_csv(
                 f"s3://{file}",
-                storage_options=storage_options,
+                storage_options=polars_storage_options,
                 infer_schema_length=10000,
             )
             df_clean = clean_positions_data(df)
@@ -123,7 +123,7 @@ def positions_transform_and_load_backfill(from_date: dt.date, to_date: dt.date):
         try:
             df = pl.read_csv(
                 f"s3://{file}",
-                storage_options=storage_options,
+                storage_options=polars_storage_options,
                 infer_schema_length=10000,
             )
             df_clean = clean_positions_data(df)
@@ -192,7 +192,9 @@ def positions_transform_and_load_reload():
     dfs = []
     for file in file_list:
         df = pl.read_csv(
-            f"s3://{file}", storage_options=storage_options, infer_schema_length=10000
+            f"s3://{file}",
+            storage_options=polars_storage_options,
+            infer_schema_length=10000,
         )
         df_clean = clean_positions_data(df)
         dfs.append(df_clean)

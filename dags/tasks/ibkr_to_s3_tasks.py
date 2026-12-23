@@ -75,8 +75,18 @@ def extract_and_store_task_daily(config: dict, query: str) -> None:
 
 @task
 def extract_and_store_task_backfill(
-    config: dict, query: str, from_date: dt.date, to_date: dt.date
+    config: dict,
+    query: str,
+    from_date: dt.date,
+    to_date: dt.date,
+    funds: list[str] | None = None,
 ):
+    if funds is not None and config["fund"] not in funds:
+        logger.info(
+            "Skipping %s outside the requested backfill fund set.", config["fund"]
+        )
+        return
+
     # 1. Pull data from IBKR with retries
     df = _retry_ibkr_call(
         tools.ibkr_query_batches,
@@ -117,13 +127,12 @@ def exctract_and_store_group_daily(query: str):
 
 @task_group
 def exctract_and_store_group_backfill(
-    query: str, from_date: dt.date, to_date: dt.date
+    query: str, from_date: dt.date, to_date: dt.date, funds: list[str] | None = None
 ) -> None:
-    # pass
     for config in configs:
         extract_and_store_task_backfill.override(
             task_id=f"{config['fund']}_{query}_extract_and_store"
-        )(config, query, from_date, to_date)
+        )(config, query, from_date, to_date, funds)
 
 
 @task_group
@@ -136,9 +145,11 @@ def ibkr_to_s3_daily():
 
 
 @task_group
-def ibkr_to_s3_backfill(from_date: dt.date, to_date: dt.date):
+def ibkr_to_s3_backfill(
+    from_date: dt.date, to_date: dt.date, funds: list[str] | None = None
+):
     queries = ["delta_nav", "dividends", "positions", "trades"]
     for query in queries:
         exctract_and_store_group_backfill.override(
             group_id=f"{query}_extract_and_store"
-        )(query, from_date, to_date)
+        )(query, from_date, to_date, funds)

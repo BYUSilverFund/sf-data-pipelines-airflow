@@ -1,4 +1,7 @@
 apache-airflow==3.0.4
+# Airflow 3.0.4 pins SQLAlchemy below 2.0; keep pandas compatible with it.
+numpy==1.26.4
+pandas==2.1.4
 fredapi
 pandas-market-calendars
 polars

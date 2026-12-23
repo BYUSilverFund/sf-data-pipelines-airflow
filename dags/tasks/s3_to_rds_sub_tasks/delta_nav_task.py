@@ -6,7 +6,7 @@ import polars as pl
 import tools
 from airflow.sdk import task
 from aws.rds import db
-from aws.s3 import storage_options
+from aws.s3 import polars_storage_options, storage_options
 
 
 def clean_delta_nav_data(df: pl.DataFrame) -> pl.DataFrame:
@@ -70,7 +70,7 @@ def delta_nav_transform_and_load_daily():
         try:
             df = pl.read_csv(
                 f"s3://{file}",
-                storage_options=storage_options,
+                storage_options=polars_storage_options,
                 infer_schema_length=10000,
             )
             df_clean = clean_delta_nav_data(df)
@@ -120,13 +120,11 @@ def delta_nav_transform_and_load_backfill(from_date: dt.date, to_date: dt.date):
         try:
             df = pl.read_csv(
                 f"s3://{file}",
-                storage_options=storage_options,
+                storage_options=polars_storage_options,
                 infer_schema_length=10000,
             )
             df_clean = clean_delta_nav_data(df)
-            df_filtered = df_clean.filter(
-                pl.col("report_date").is_between(from_date, to_date)
-            )
+            df_filtered = df_clean.filter(pl.col("date").is_between(from_date, to_date))
             if not df_filtered.is_empty():
                 dfs.append(df_filtered)
         except Exception:
@@ -179,7 +177,9 @@ def delta_nav_transform_and_load_reload():
     dfs = []
     for file in file_list:
         df = pl.read_csv(
-            f"s3://{file}", storage_options=storage_options, infer_schema_length=10000
+            f"s3://{file}",
+            storage_options=polars_storage_options,
+            infer_schema_length=10000,
         )
         df_clean = clean_delta_nav_data(df)
         dfs.append(df_clean)

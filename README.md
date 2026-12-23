@@ -135,6 +135,10 @@ Copy the `certbot-renew.service` and `certbot-renew.timer` files to the followin
 
 ## Code Quality
 
+For the REIT holding-return fix, isolated SQL regression tests, downstream effects,
+and the approval-dependent historical repair procedure, see
+[REIT holding returns](docs/reit-holding-returns.md).
+
 We use **Ruff** for both linting and formatting. GitHub Actions is configured to fail if Ruff checks fail.
 
 ### Format Code

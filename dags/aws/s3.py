@@ -58,6 +58,12 @@ storage_options = {
     "client_kwargs": {"region_name": "us-west-2"},
 }
 
+polars_storage_options = {
+    "aws_access_key_id": os.getenv("USER_ACCESS_KEY_ID"),
+    "aws_secret_access_key": os.getenv("USER_SECRET_ACCESS_KEY"),
+    "aws_region": os.getenv("REGION"),
+}
+
 parquet_storage_options = {
     "aws_access_key_id": os.getenv("USER_ACCESS_KEY_ID"),
     "aws_secret_access_key": os.getenv("USER_SECRET_ACCESS_KEY"),

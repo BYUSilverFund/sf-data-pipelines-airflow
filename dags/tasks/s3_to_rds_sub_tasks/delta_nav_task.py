@@ -5,6 +5,7 @@ import fsspec
 import polars as pl
 import tools
 from airflow.sdk import task
+from backfill_sources import select_backfill_sources
 from aws.rds import db
 from aws.s3 import polars_storage_options, storage_options
 
@@ -105,18 +106,18 @@ def delta_nav_transform_and_load_backfill(from_date: dt.date, to_date: dt.date):
     # 1. Process raw delta_nav data from all S3 sources
     fs = fsspec.filesystem("s3", **storage_options)
 
-    backfill_files = fs.glob(
-        f"s3://ibkr-flex-query-files/backfill-files/{from_date}_{to_date}/*/*-delta_nav.csv"
+    backfill_files, daily_files, history_files = select_backfill_sources(
+        fs, "delta_nav", from_date, to_date
     )
-    history_files = fs.glob(
-        "s3://ibkr-flex-query-files/history-files/*/*delta_nav*.csv"
-    )
-    daily_files = fs.glob("s3://ibkr-flex-query-files/daily-files/*/*/*delta_nav.csv")
 
-    file_list = list(set(backfill_files + history_files + daily_files))
+    source_files = (
+        [(3, path) for path in sorted(backfill_files)]
+        + [(2, path) for path in sorted(daily_files)]
+        + [(1, path) for path in sorted(history_files)]
+    )
 
     dfs = []
-    for file in file_list:
+    for priority, file in source_files:
         try:
             df = pl.read_csv(
                 f"s3://{file}",
@@ -126,14 +127,21 @@ def delta_nav_transform_and_load_backfill(from_date: dt.date, to_date: dt.date):
             df_clean = clean_delta_nav_data(df)
             df_filtered = df_clean.filter(pl.col("date").is_between(from_date, to_date))
             if not df_filtered.is_empty():
-                dfs.append(df_filtered)
+                dfs.append(
+                    df_filtered.with_columns(pl.lit(priority).alias("_source_priority"))
+                )
         except Exception:
             continue
 
     if not dfs:
         return
 
-    df = pl.concat(dfs)
+    df = (
+        pl.concat(dfs)
+        .sort("_source_priority", descending=True, maintain_order=True)
+        .unique(subset=["date", "client_account_id"], keep="first", maintain_order=True)
+        .drop("_source_priority")
+    )
 
     if df.is_empty():
         return

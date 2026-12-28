@@ -5,6 +5,7 @@ import fsspec
 import polars as pl
 import tools
 from airflow.sdk import task
+from backfill_sources import select_backfill_sources
 from aws.rds import db
 from aws.s3 import polars_storage_options, storage_options
 
@@ -121,13 +122,9 @@ def dividends_transform_and_load_backfill(from_date: dt.date, to_date: dt.date):
     # 1. Process raw dividends data from all S3 sources
     fs = fsspec.filesystem("s3", **storage_options)
 
-    backfill_files = fs.glob(
-        f"s3://ibkr-flex-query-files/backfill-files/{from_date}_{to_date}/*/*-dividends.csv"
+    backfill_files, daily_files, history_files = select_backfill_sources(
+        fs, "dividends", from_date, to_date
     )
-    history_files = fs.glob(
-        "s3://ibkr-flex-query-files/history-files/*/*dividends*.csv"
-    )
-    daily_files = fs.glob("s3://ibkr-flex-query-files/daily-files/*/*/*dividends.csv")
 
     file_list = list(set(backfill_files + history_files + daily_files))
 

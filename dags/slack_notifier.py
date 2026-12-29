@@ -39,13 +39,13 @@ def slack_on_failure(context: dict) -> None:
         return
 
     try:
-        mst = pytz.timezone("America/Denver")
-        time = _dt.datetime.now(tz=mst).strftime("%Y-%m-%d %H:%M:%S")
+        mountain = pytz.timezone("America/Denver")
+        time = _dt.datetime.now(tz=mountain).strftime("%Y-%m-%d %I:%M:%S %p %Z")
 
         # Format message
         text = (
             "❌ Airflow Task Failed\n"
-            f"Time: {time} MST\n"
+            f"Time: {time}\n"
             f"DAG: {dag_id}\n"
             f"Run ID: {run_id}\n"
             f"Task: {task_id}\n"

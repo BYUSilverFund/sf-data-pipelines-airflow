@@ -20,7 +20,6 @@ cp example.env .env
 Refer to [`example.env`](example.env) for full variable descriptions:
 - **`AIRFLOW_UID` / `AIRFLOW_GID`**: Host user and group ID for Airflow container permissions (`50000` / `0`).
 - **`USER_ACCESS_KEY_ID` / `USER_SECRET_ACCESS_KEY`**: AWS IAM credentials for S3 bucket ingestion.
-- **`CREDENTIAL_TYPE`**: `keys` uses long lived credentials stored in the .env,  `iam` tries the EC2 role, then falls back to keys (only for use in production).
 - **`DB_*`**: RDS PostgreSQL database connection credentials.
 - **`FRED_API_KEY` / `APCA_*`**: FRED risk-free rate & Alpaca market data API keys.
 - **`_AIRFLOW_WWW_USER_*`**: Local web UI admin credentials.

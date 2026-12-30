@@ -1,3 +1,10 @@
 # Development dependencies for linting and formatting
 ruff==0.8.4
 pre-commit==4.4.0
+pytest>=8.3,<10
+boto3
+psycopg2-binary
+s3fs
+jinja2
+python-dotenv
+slack-sdk>=3.19.6

@@ -2,7 +2,6 @@ import os
 from io import BytesIO, StringIO
 
 import boto3
-import botocore.session
 import dotenv
 import polars as pl
 
@@ -13,27 +12,12 @@ class S3:
     def __init__(
         self, aws_access_key_id: str, aws_secret_access_key: str, region_name: str
     ) -> None:
-        credential_type = os.getenv("CREDENTIAL_TYPE", "keys").lower()
-        if credential_type not in {"keys", "iam"}:
-            raise ValueError("CREDENTIAL_TYPE must be 'keys' or 'iam'")
-
-        session = None
-        if credential_type == "iam":
-            session = botocore.session.get_session()
-            resolver = session.get_component("credential_provider")
-            resolver.providers = [resolver.get_provider("iam-role")]
-
-        if session is not None and session.get_credentials() is not None:
-            self.client = boto3.Session(botocore_session=session).client(
-                "s3", region_name=region_name
-            )
-        else:
-            self.client = boto3.client(
-                "s3",
-                aws_access_key_id=aws_access_key_id,
-                aws_secret_access_key=aws_secret_access_key,
-                region_name=region_name,
-            )
+        self.client = boto3.client(
+            "s3",
+            aws_access_key_id=aws_access_key_id,
+            aws_secret_access_key=aws_secret_access_key,
+            region_name=region_name,
+        )
 
     def get_file(self, bucket_name: str, file_key: str) -> pl.DataFrame:
         s3_object = self.client.get_object(Bucket=bucket_name, Key=file_key)

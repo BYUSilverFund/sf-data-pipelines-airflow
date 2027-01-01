@@ -419,6 +419,4 @@ def summarize_alerts(alerts, *, compact=True):
     compact = [lines[0]]
     if len(lines) > 1:
         compact.append(" ".join(lines[1:]))
-    return "\n\n".join(
-        line if len(line) <= 240 else line[:239] + "…" for line in compact
-    )
+    return "\n\n".join(compact)

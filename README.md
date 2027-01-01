@@ -20,9 +20,35 @@ cp example.env .env
 Refer to [`example.env`](example.env) for full variable descriptions:
 - **`AIRFLOW_UID` / `AIRFLOW_GID`**: Host user and group ID for Airflow container permissions (`50000` / `0`).
 - **`USER_ACCESS_KEY_ID` / `USER_SECRET_ACCESS_KEY`**: AWS IAM credentials for S3 bucket ingestion.
+- **`CREDENTIAL_TYPE`**: `keys` (default) uses configured credentials; `iam` prefers the EC2 role and falls back to keys for S3 uploads and failure summaries.
+- **`BEDROCK_MODEL_ID`**: model used by the five-minute failure summary DAG. Optional `BEDROCK_ACCESS_KEY_ID` / `BEDROCK_SECRET_ACCESS_KEY` override the existing `USER_*` credentials.
 - **`DB_*`**: RDS PostgreSQL database connection credentials.
 - **`FRED_API_KEY` / `APCA_*`**: FRED risk-free rate & Alpaca market data API keys.
 - **`_AIRFLOW_WWW_USER_*`**: Local web UI admin credentials.
+
+The `failure_summary` DAG reads the configured Slack channel every five minutes.
+The bot needs `chat:write` and the channel's history scope (`channels:history`
+or `groups:history`) and must be a channel member. Bedrock credentials must
+allow the configured inference profile and its destination models. The Airflow
+Variable `failure_summary_slack_watermark` stores the last completed cutoff;
+the first run starts five minutes back. Do not configure this variable via an
+environment variable, which would override updates. The DAG sends alert text
+to Bedrock after basic redaction; review alert contents before enabling it.
+Summaries are suggestions, and failures over 100 alerts require intervention.
+
+Database diagnostics use the existing `DB_*` connection settings. The model
+selects from predefined tables and columns and supplies structured filters;
+the application builds parameterized SELECT queries in read-only transactions.
+Queries are limited to five seconds, 8,000 result bytes, and six tool calls.
+Returned data is sent to Bedrock. A dedicated database user with SELECT-only
+grants provides stronger protection than the transaction restriction alone.
+The agent can choose predefined checks for fund freshness and aggregate-return
+mismatches. They exclude Quant Paper and report current database state, which
+may reflect backfills.
+Run-history diagnostics use the existing `_AIRFLOW_WWW_USER_*` credentials.
+Containers use `http://airflow-apiserver:8080`; optionally set
+`AIRFLOW_API_URL` for the standalone test outside Docker. The agent can inspect
+the five latest runs or task states for a specific run; it cannot modify them.
 - **`SLACK_*`**: Slack bot token and alert channel ID.
 - **IBKR Tokens**: Individual Flex Query tokens for portfolio accounts (`GRAD_TOKEN`, `UNDERGRAD_TOKEN`, etc.).
 

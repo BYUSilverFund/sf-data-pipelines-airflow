@@ -2,17 +2,40 @@ import os
 from io import BytesIO, StringIO
 
 import boto3
+import botocore.session
 import dotenv
 import polars as pl
 
 dotenv.load_dotenv(override=True)
 
 
+def aws_client(service, aws_access_key_id, aws_secret_access_key, region_name):
+    credential_type = os.getenv("CREDENTIAL_TYPE", "keys").lower()
+    if credential_type not in {"keys", "iam"}:
+        raise ValueError("CREDENTIAL_TYPE must be 'keys' or 'iam'")
+
+    if credential_type == "iam":
+        session = botocore.session.get_session()
+        resolver = session.get_component("credential_provider")
+        resolver.providers = [resolver.get_provider("iam-role")]
+        if session.get_credentials() is not None:
+            return boto3.Session(botocore_session=session).client(
+                service, region_name=region_name
+            )
+
+    return boto3.client(
+        service,
+        aws_access_key_id=aws_access_key_id,
+        aws_secret_access_key=aws_secret_access_key,
+        region_name=region_name,
+    )
+
+
 class S3:
     def __init__(
         self, aws_access_key_id: str, aws_secret_access_key: str, region_name: str
     ) -> None:
-        self.client = boto3.client(
+        self.client = aws_client(
             "s3",
             aws_access_key_id=aws_access_key_id,
             aws_secret_access_key=aws_secret_access_key,

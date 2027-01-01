@@ -44,7 +44,7 @@ def slack_on_failure(context: dict) -> None:
 
         # Format message
         text = (
-            "❌ Airflow Task Failed\n"
+            "AIRFLOW TASK FAILURE ❌\n"
             f"Time: {time}\n"
             f"DAG: {dag_id}\n"
             f"Run ID: {run_id}\n"

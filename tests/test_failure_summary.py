@@ -273,17 +273,46 @@ def test_model_selects_fund_diagnostic(summary, monkeypatch):
     bedrock = module.bedrock_failure_summary
     runtime = Mock()
     runtime.converse.side_effect = [
-        {"stopReason": "tool_use", "output": {"message": {"role": "assistant", "content": [
-            {"toolUse": {"toolUseId": "a", "name": "inspect_aggregate_returns", "input": {}}}
-        ]}}},
-        {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "Issue: stale\nCheck: ingestion"}]}}},
+        {
+            "stopReason": "tool_use",
+            "output": {
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "toolUse": {
+                                "toolUseId": "a",
+                                "name": "inspect_aggregate_returns",
+                                "input": {},
+                            }
+                        }
+                    ],
+                }
+            },
+        },
+        {
+            "stopReason": "end_turn",
+            "output": {
+                "message": {"content": [{"text": "Issue: stale\nCheck: ingestion"}]}
+            },
+        },
     ]
     monkeypatch.setattr(bedrock, "aws_client", lambda *args, **kwargs: runtime)
-    monkeypatch.setattr(bedrock.diagnostic_database, "configured_tables", lambda: ["delta_nav", "all_fund_returns"])
-    inspect = Mock(return_value={
-        "return_mismatches": [{"missing_funds_previously_present": ["brigham_capital"]}]
-    })
-    monkeypatch.setattr(bedrock.diagnostic_database, "inspect_aggregate_returns", inspect)
+    monkeypatch.setattr(
+        bedrock.diagnostic_database,
+        "configured_tables",
+        lambda: ["delta_nav", "all_fund_returns"],
+    )
+    inspect = Mock(
+        return_value={
+            "return_mismatches": [
+                {"missing_funds_previously_present": ["brigham_capital"]}
+            ]
+        }
+    )
+    monkeypatch.setattr(
+        bedrock.diagnostic_database, "inspect_aggregate_returns", inspect
+    )
     bedrock.summarize_alerts([{"text": "Task: all_fund_returns_math"}])
     inspect.assert_called_once()
     assert "brigham_capital" in str(runtime.converse.call_args.kwargs["messages"])

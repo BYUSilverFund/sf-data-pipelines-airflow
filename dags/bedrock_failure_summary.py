@@ -181,26 +181,52 @@ def _tool_config(tables):
     if not tables:
         config["tools"] = []
     for required, name, description in (
-        ({"delta_nav", "positions", "holding_returns", "fund_returns"},
-         "inspect_fund_freshness",
-         "Compare current latest dates for each active fund across ingestion and returns tables. Quant Paper is excluded."),
-        ({"delta_nav", "all_fund_returns"}, "inspect_aggregate_returns",
-         "Find recent all_fund_returns calculation mismatches and active funds missing on those dates but present on the preceding data date. Quant Paper is excluded."),
+        (
+            {"delta_nav", "positions", "holding_returns", "fund_returns"},
+            "inspect_fund_freshness",
+            "Compare current latest dates for each active fund across ingestion and returns tables. Quant Paper is excluded.",
+        ),
+        (
+            {"delta_nav", "all_fund_returns"},
+            "inspect_aggregate_returns",
+            "Find recent all_fund_returns calculation mismatches and active funds missing on those dates but present on the preceding data date. Quant Paper is excluded.",
+        ),
     ):
         if required.issubset(tables):
-            config["tools"].append({"toolSpec": {
-                "name": name, "description": description,
-                "inputSchema": {"json": {"type": "object", "properties": {}}},
-            }})
+            config["tools"].append(
+                {
+                    "toolSpec": {
+                        "name": name,
+                        "description": description,
+                        "inputSchema": {"json": {"type": "object", "properties": {}}},
+                    }
+                }
+            )
     if diagnostic_airflow.configured():
-        config["tools"].append({"toolSpec": {
-            "name": "inspect_airflow_runs",
-            "description": "Read the five most recent runs of an approved DAG, or task states for one specific run. A missing run in recent results does not prove it was skipped.",
-            "inputSchema": {"json": {"type": "object", "properties": {
-                "dag_id": {"type": "string", "enum": sorted(diagnostic_airflow.ALLOWED_DAGS)},
-                "run_id": {"type": "string", "description": "Optional exact run ID to inspect its task states."},
-            }, "required": ["dag_id"]}},
-        }})
+        config["tools"].append(
+            {
+                "toolSpec": {
+                    "name": "inspect_airflow_runs",
+                    "description": "Read the five most recent runs of an approved DAG, or task states for one specific run. A missing run in recent results does not prove it was skipped.",
+                    "inputSchema": {
+                        "json": {
+                            "type": "object",
+                            "properties": {
+                                "dag_id": {
+                                    "type": "string",
+                                    "enum": sorted(diagnostic_airflow.ALLOWED_DAGS),
+                                },
+                                "run_id": {
+                                    "type": "string",
+                                    "description": "Optional exact run ID to inspect its task states.",
+                                },
+                            },
+                            "required": ["dag_id"],
+                        }
+                    },
+                }
+            }
+        )
     return config
 
 
@@ -212,9 +238,19 @@ def _run_tool(call, tables):
             raise diagnostic_database.DiagnosticQueryError("Invalid tool arguments")
         if name == "inspect_airflow_runs" and diagnostic_airflow.configured():
             return diagnostic_airflow.run_history(arguments)
-        if name == "inspect_fund_freshness" and not arguments and {"delta_nav", "positions", "holding_returns", "fund_returns"}.issubset(tables):
+        if (
+            name == "inspect_fund_freshness"
+            and not arguments
+            and {"delta_nav", "positions", "holding_returns", "fund_returns"}.issubset(
+                tables
+            )
+        ):
             return diagnostic_database.inspect_fund_freshness()
-        if name == "inspect_aggregate_returns" and not arguments and {"delta_nav", "all_fund_returns"}.issubset(tables):
+        if (
+            name == "inspect_aggregate_returns"
+            and not arguments
+            and {"delta_nav", "all_fund_returns"}.issubset(tables)
+        ):
             return diagnostic_database.inspect_aggregate_returns()
         if name == "inspect_database_tables" and not arguments:
             return {"tables": diagnostic_database.inspect_tables(tables)}
@@ -297,7 +333,11 @@ def summarize_alerts(alerts, *, compact=True):
         response = runtime.converse(**request)
         usage = response.get("usage", {})
         if "inputTokens" in usage and "outputTokens" in usage:
-            logger.info("Bedrock tokens: input=%s output=%s", usage["inputTokens"], usage["outputTokens"])
+            logger.info(
+                "Bedrock tokens: input=%s output=%s",
+                usage["inputTokens"],
+                usage["outputTokens"],
+            )
         if response.get("stopReason") != "tool_use":
             break
         if not tool_config["tools"] or calls >= MAX_TOOL_CALLS:
@@ -315,7 +355,13 @@ def summarize_alerts(alerts, *, compact=True):
         for call in tool_calls:
             calls += 1
             name = call.get("name")
-            if name not in {"inspect_database_tables", "query_database", "inspect_airflow_runs", "inspect_fund_freshness", "inspect_aggregate_returns"}:
+            if name not in {
+                "inspect_database_tables",
+                "query_database",
+                "inspect_airflow_runs",
+                "inspect_fund_freshness",
+                "inspect_aggregate_returns",
+            }:
                 name = "unknown"
             arguments = call.get("input")
             if name == "query_database" and isinstance(arguments, dict):
@@ -364,11 +410,15 @@ def summarize_alerts(alerts, *, compact=True):
         raise RuntimeError("Bedrock returned incomplete thinking text")
     if not summary or response.get("stopReason") == "max_tokens":
         raise RuntimeError("Bedrock returned an empty or incomplete summary")
-    summary = re.sub(r"\s+(?=(?:\*\*)?Check:(?:\*\*)?)", "\n\n", summary, flags=re.IGNORECASE)
+    summary = re.sub(
+        r"\s+(?=(?:\*\*)?Check:(?:\*\*)?)", "\n\n", summary, flags=re.IGNORECASE
+    )
     if not compact:
         return summary
     lines = [line.strip() for line in summary.splitlines() if line.strip()]
     compact = [lines[0]]
     if len(lines) > 1:
         compact.append(" ".join(lines[1:]))
-    return "\n\n".join(line if len(line) <= 240 else line[:239] + "…" for line in compact)
+    return "\n\n".join(
+        line if len(line) <= 240 else line[:239] + "…" for line in compact
+    )

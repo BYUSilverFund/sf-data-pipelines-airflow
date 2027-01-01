@@ -21,7 +21,7 @@ Refer to [`example.env`](example.env) for full variable descriptions:
 - **`AIRFLOW_UID` / `AIRFLOW_GID`**: Host user and group ID for Airflow container permissions (`50000` / `0`).
 - **`USER_ACCESS_KEY_ID` / `USER_SECRET_ACCESS_KEY`**: AWS IAM credentials for S3 bucket ingestion.
 - **`CREDENTIAL_TYPE`**: `keys` (default) uses configured credentials; `iam` prefers the EC2 role and falls back to keys for S3 uploads and failure summaries.
-- **`BEDROCK_MODEL_ID`**: model used by the five-minute failure summary DAG. Optional `BEDROCK_ACCESS_KEY_ID` / `BEDROCK_SECRET_ACCESS_KEY` override the existing `USER_*` credentials.
+- **`BEDROCK_MODEL_ID`**: model used by the five-minute failure summary DAG; defaults to Sonnet 5.5. Optional `BEDROCK_ACCESS_KEY_ID` / `BEDROCK_SECRET_ACCESS_KEY` override the existing `USER_*` credentials.
 - **`DB_*`**: RDS PostgreSQL database connection credentials.
 - **`FRED_API_KEY` / `APCA_*`**: FRED risk-free rate & Alpaca market data API keys.
 - **`_AIRFLOW_WWW_USER_*`**: Local web UI admin credentials.

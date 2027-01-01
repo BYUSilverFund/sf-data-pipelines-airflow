@@ -1,0 +1,308 @@
+import importlib.util
+import sys
+import types
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+
+@pytest.fixture
+def summary(monkeypatch):
+    values = {}
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "dags"))
+
+    class Variable:
+        @staticmethod
+        def get(key, default=None):
+            return values.get(key, default)
+
+        @staticmethod
+        def set(key, value):
+            values[key] = value
+
+    airflow = types.ModuleType("airflow")
+    sdk = types.ModuleType("airflow.sdk")
+    sdk.Variable = Variable
+    monkeypatch.setitem(sys.modules, "airflow", airflow)
+    monkeypatch.setitem(sys.modules, "airflow.sdk", sdk)
+    spec = importlib.util.spec_from_file_location(
+        "failure_summary_test",
+        Path(__file__).parents[1] / "dags" / "failure_summary.py",
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "test-token")
+    monkeypatch.setenv("SLACK_CHANNEL_ID", "test-channel")
+    return module, values
+
+
+def test_summary_and_watermark(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = [
+        {
+            "messages": [
+                {
+                    "user": "bot",
+                    "ts": "101.000000",
+                    "text": "AIRFLOW TASK FAILURE :x:\nError: bad\nLog: https://example.test/log",
+                }
+            ]
+        },
+        {"messages": []},
+    ]
+    runtime = Mock()
+    runtime.converse.return_value = {
+        "output": {"message": {"content": [{"text": "Possible cause"}]}},
+        "stopReason": "end_turn",
+    }
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    monkeypatch.setattr(
+        module.bedrock_failure_summary, "aws_client", lambda *args, **kwargs: runtime
+    )
+    module.summarize_failures(datetime.fromtimestamp(200, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "200.000000"
+    assert "Possible cause" in slack.chat_postMessage.call_args.kwargs["text"]
+
+
+def test_failure_keeps_initial_watermark(summary, monkeypatch):
+    module, values = summary
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = RuntimeError("Slack unavailable")
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    with pytest.raises(RuntimeError):
+        module.summarize_failures(datetime.fromtimestamp(1000, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "700.000000"
+
+
+def test_existing_summary_avoids_duplicate(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    batch = module.hashlib.sha256(b"100.000000:200.000000").hexdigest()[:16]
+    slack.conversations_history.side_effect = [
+        {
+            "messages": [
+                {
+                    "user": "bot",
+                    "ts": "101",
+                    "text": "❌ Airflow Task Failed\nError: bad",
+                }
+            ]
+        },
+        {
+            "messages": [
+                {
+                    "user": "bot",
+                    "text": f"Airflow failure summary [{batch}]\nPreviously posted",
+                }
+            ]
+        },
+    ]
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    module.summarize_failures(datetime.fromtimestamp(200, timezone.utc))
+    slack.chat_postMessage.assert_not_called()
+    assert values[module.WATERMARK_KEY] == "200.000000"
+
+
+def test_paginated_empty_scan_skips_non_alerts(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = [
+        {
+            "messages": [
+                {
+                    "user": "other",
+                    "ts": "101",
+                    "text": "AIRFLOW TASK FAILURE :x:\nNot the bot",
+                }
+            ],
+            "response_metadata": {"next_cursor": "next"},
+        },
+        {
+            "messages": [
+                {"user": "bot", "ts": "102", "text": "Airflow failure summary [old]"}
+            ]
+        },
+    ]
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    module.summarize_failures(datetime.fromtimestamp(200, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "200.000000"
+    assert slack.conversations_history.call_count == 2
+    slack.chat_postMessage.assert_not_called()
+
+
+def test_post_failure_does_not_advance_watermark(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = [
+        {
+            "messages": [
+                {
+                    "user": "bot",
+                    "ts": "101",
+                    "text": "❌ Airflow Task Failed\nError: bad",
+                }
+            ]
+        },
+        {"messages": []},
+    ]
+    slack.chat_postMessage.side_effect = RuntimeError("post failed")
+    runtime = Mock()
+    runtime.converse.return_value = {
+        "output": {"message": {"content": [{"text": "Possible cause"}]}},
+        "stopReason": "end_turn",
+    }
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    monkeypatch.setattr(
+        module.bedrock_failure_summary, "aws_client", lambda *args, **kwargs: runtime
+    )
+    with pytest.raises(RuntimeError):
+        module.summarize_failures(datetime.fromtimestamp(200, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "100.000000"
+
+
+def test_slack_emoji_shortcode_is_recognized(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = [
+        {
+            "messages": [
+                {
+                    "user": "bot",
+                    "ts": "101",
+                    "text": ":x: Airflow Task Failed\nError: bad",
+                }
+            ]
+        },
+        {"messages": []},
+    ]
+    runtime = Mock()
+    runtime.converse.return_value = {
+        "output": {"message": {"content": [{"text": "Possible cause"}]}},
+        "stopReason": "end_turn",
+    }
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    monkeypatch.setattr(
+        module.bedrock_failure_summary, "aws_client", lambda *args, **kwargs: runtime
+    )
+    module.summarize_failures(datetime.fromtimestamp(200, timezone.utc))
+    runtime.converse.assert_called_once()
+    slack.chat_postMessage.assert_called_once()
+
+
+def test_tool_config_remains_present_after_tool_budget(summary, monkeypatch):
+    module, _ = summary
+    bedrock = module.bedrock_failure_summary
+    runtime = Mock()
+    runtime.converse.side_effect = [
+        {
+            "stopReason": "tool_use",
+            "output": {
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "toolUse": {
+                                "toolUseId": f"call{i}",
+                                "name": "query_database",
+                                "input": {},
+                            }
+                        }
+                        for i in range(bedrock.MAX_TOOL_CALLS)
+                    ],
+                }
+            },
+        },
+        {
+            "stopReason": "end_turn",
+            "output": {
+                "message": {
+                    "content": [
+                        {
+                            "text": "<thinking>hidden</thinking>\nCause: unknown\nCheck: logs"
+                        }
+                    ]
+                }
+            },
+        },
+    ]
+    monkeypatch.setattr(bedrock, "aws_client", lambda *args, **kwargs: runtime)
+    monkeypatch.setattr(
+        bedrock.diagnostic_database, "configured_tables", lambda: ["positions"]
+    )
+    monkeypatch.setattr(bedrock, "_run_tool", lambda *args: {"rows": []})
+    result = bedrock.summarize_alerts([{"text": "failure"}])
+    assert "Cause: unknown" in result
+    assert "thinking" not in result
+    assert len(runtime.converse.call_args_list) == 2
+    assert all("toolConfig" in call.kwargs for call in runtime.converse.call_args_list)
+
+
+def test_sonnet_has_room_for_reasoning(summary, monkeypatch):
+    module, _ = summary
+    bedrock = module.bedrock_failure_summary
+    runtime = Mock()
+    runtime.converse.return_value = {
+        "stopReason": "end_turn",
+        "output": {"message": {"content": [{"text": "Cause: unknown\nCheck: logs"}]}},
+    }
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5-5")
+    monkeypatch.setattr(bedrock, "aws_client", lambda *args, **kwargs: runtime)
+    monkeypatch.setattr(bedrock.diagnostic_database, "configured_tables", lambda: [])
+    bedrock.summarize_alerts([{"text": "failure"}])
+    request = runtime.converse.call_args.kwargs
+    assert request["inferenceConfig"]["maxTokens"] == 4096
+    assert request["additionalModelRequestFields"]["output_config"]["effort"] == "low"
+
+
+def test_model_selects_fund_diagnostic(summary, monkeypatch):
+    module, _ = summary
+    bedrock = module.bedrock_failure_summary
+    runtime = Mock()
+    runtime.converse.side_effect = [
+        {"stopReason": "tool_use", "output": {"message": {"role": "assistant", "content": [
+            {"toolUse": {"toolUseId": "a", "name": "inspect_aggregate_returns", "input": {}}}
+        ]}}},
+        {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "Issue: stale\nCheck: ingestion"}]}}},
+    ]
+    monkeypatch.setattr(bedrock, "aws_client", lambda *args, **kwargs: runtime)
+    monkeypatch.setattr(bedrock.diagnostic_database, "configured_tables", lambda: ["delta_nav", "all_fund_returns"])
+    inspect = Mock(return_value={
+        "return_mismatches": [{"missing_funds_previously_present": ["brigham_capital"]}]
+    })
+    monkeypatch.setattr(bedrock.diagnostic_database, "inspect_aggregate_returns", inspect)
+    bedrock.summarize_alerts([{"text": "Task: all_fund_returns_math"}])
+    inspect.assert_called_once()
+    assert "brigham_capital" in str(runtime.converse.call_args.kwargs["messages"])
+
+
+def test_invalid_column_log_does_not_include_filter_value(summary, caplog):
+    module, _ = summary
+    bedrock = module.bedrock_failure_summary
+    call = {
+        "name": "query_database",
+        "input": {
+            "table": "positions",
+            "columns": ["bad_column"],
+            "filters": [
+                {"column": "symbol", "operator": "eq", "value": "private-value"}
+            ],
+        },
+    }
+    result = bedrock._run_tool(call, ["positions"])
+    assert "bad_column" in result["error"]
+    assert "bad_column" in caplog.text
+    assert "private-value" not in caplog.text

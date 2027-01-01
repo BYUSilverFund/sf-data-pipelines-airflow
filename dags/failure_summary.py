@@ -1,6 +1,7 @@
 """Summarize failure alerts from Slack without advancing past failed runs."""
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -15,6 +16,7 @@ from slack_sdk import WebClient
 dotenv.load_dotenv(override=True)
 logger = logging.getLogger(__name__)
 WATERMARK_KEY = "failure_summary_slack_watermark"
+PENDING_KEY = "failure_summary_pending_batch"
 SUMMARY_MARKER = "Airflow failure summary"
 MAX_ALERTS = 100
 
@@ -35,9 +37,7 @@ def _history(client, channel, oldest, latest=None):
 
 
 def _redact(text):
-    text = re.sub(
-        r"(?i)\b(?:bearer|basic)[ \t]+[^\s,;\"']+", "[REDACTED]", text
-    )
+    text = re.sub(r"(?i)\b(?:bearer|basic)[ \t]+[^\s,;\"']+", "[REDACTED]", text)
     text = re.sub(
         r"(?i)(password|secret|token|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+",
         r"\1=[REDACTED]",
@@ -62,11 +62,37 @@ def summarize_failures(run_start):
     if start is None:
         start = default_start
         Variable.set(WATERMARK_KEY, start)
+
+    pending_value = Variable.get(PENDING_KEY, default=None)
+    pending = json.loads(pending_value) if pending_value else None
+    if pending:
+        if Decimal(start) >= Decimal(pending["end"]):
+            Variable.set(PENDING_KEY, "")
+            pending = None
+        elif Decimal(start) != Decimal(pending["start"]):
+            raise ValueError("Pending batch does not match the current watermark")
+        else:
+            start, end = pending["start"], pending["end"]
     if Decimal(start) >= Decimal(end):
         return
 
     slack = WebClient(token=token)
     bot_user = slack.auth_test()["user_id"]
+    batch_id = hashlib.sha256(f"{start}:{end}".encode()).hexdigest()[:16]
+    marker = f"{SUMMARY_MARKER} [{batch_id}]"
+
+    def already_posted():
+        return any(
+            m.get("user") == bot_user
+            and m.get("text", "").startswith((marker, "🔍 " + marker))
+            for m in _history(slack, channel, end)
+        )
+
+    if pending and already_posted():
+        Variable.set(WATERMARK_KEY, end)
+        Variable.set(PENDING_KEY, "")
+        return
+
     alerts = []
     for message in _history(slack, channel, start, end):
         ts = message.get("ts", "0")
@@ -90,19 +116,20 @@ def summarize_failures(run_start):
             f"Too many failure alerts ({len(alerts)}); watermark unchanged"
         )
     if not alerts:
+        if pending:
+            raise ValueError(
+                "Pending batch alerts are unavailable; watermark unchanged"
+            )
         logger.info("No failures to process; skipping Bedrock")
         Variable.set(WATERMARK_KEY, end)
         return
 
-    batch_id = hashlib.sha256(f"{start}:{end}".encode()).hexdigest()[:16]
-    marker = f"{SUMMARY_MARKER} [{batch_id}]"
-    # A retry after Slack accepted the post must not post the same batch again.
-    if any(
-        m.get("user") == bot_user
-        and m.get("text", "").startswith((marker, "🔍 " + marker))
-        for m in _history(slack, channel, end)
-    ):
+    if not pending:
+        Variable.set(PENDING_KEY, json.dumps({"start": start, "end": end}))
+    # Keep compatibility with summaries posted before pending batches existed.
+    if not pending and already_posted():
         Variable.set(WATERMARK_KEY, end)
+        Variable.set(PENDING_KEY, "")
         return
 
     output = "🔍 " + marker + "\n\n" + bedrock_failure_summary.summarize_alerts(alerts)
@@ -110,3 +137,4 @@ def summarize_failures(run_start):
         channel=channel, text=output, unfurl_links=False, unfurl_media=False
     )
     Variable.set(WATERMARK_KEY, end)
+    Variable.set(PENDING_KEY, "")

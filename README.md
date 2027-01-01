@@ -31,8 +31,10 @@ The bot needs `chat:write` and the channel's history scope (`channels:history`
 or `groups:history`) and must be a channel member. Bedrock credentials must
 allow the configured inference profile and its destination models. The Airflow
 Variable `failure_summary_slack_watermark` stores the last completed cutoff;
-the first run starts five minutes back. Do not configure this variable via an
-environment variable, which would override updates. The DAG sends alert text
+the first run starts five minutes back. `failure_summary_pending_batch` stores
+the window being posted so later runs can avoid duplicate summaries. Do not
+configure either variable via an environment variable, which would override
+updates. The DAG sends alert text
 to Bedrock after basic redaction; review alert contents before enabling it.
 Summaries are suggestions, and failures over 100 alerts require intervention.
 

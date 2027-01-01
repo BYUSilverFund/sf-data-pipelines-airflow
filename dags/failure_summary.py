@@ -39,7 +39,7 @@ def _history(client, channel, oldest, latest=None):
 def _redact(text):
     text = re.sub(r"(?i)\b(?:bearer|basic)[ \t]+[^\s,;\"']+", "[REDACTED]", text)
     text = re.sub(
-        r'''(?i)(["']?)([a-z0-9_.-]*(?:password|secret|token|api[_-]?key|authorization)[a-z0-9_.-]*)\1\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)''',
+        r"""(?i)(["']?)([a-z0-9_.-]*(?:password|secret|token|api[_-]?key|authorization)[a-z0-9_.-]*)\1\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)""",
         r"\2=[REDACTED]",
         text,
     )
@@ -111,10 +111,6 @@ def summarize_failures(run_start):
             alerts.append({"ts": ts, "text": _redact(text)})
     alerts.sort(key=lambda item: Decimal(item["ts"]))
     logger.info("Found %d failure alerts in the Slack window", len(alerts))
-    if len(alerts) > MAX_ALERTS:
-        raise ValueError(
-            f"Too many failure alerts ({len(alerts)}); watermark unchanged"
-        )
     if not alerts:
         if pending:
             raise ValueError(
@@ -123,6 +119,16 @@ def summarize_failures(run_start):
         logger.info("No failures to process; skipping Bedrock")
         Variable.set(WATERMARK_KEY, end)
         return
+
+    if not pending and len(alerts) > MAX_ALERTS:
+        alerts = alerts[:MAX_ALERTS]
+        end = alerts[-1]["ts"]
+        batch_id = hashlib.sha256(f"{start}:{end}".encode()).hexdigest()[:16]
+        marker = f"{SUMMARY_MARKER} [{batch_id}]"
+        logger.info(
+            "Processing %d alerts; remaining alerts will be picked up later",
+            len(alerts),
+        )
 
     if not pending:
         Variable.set(PENDING_KEY, json.dumps({"start": start, "end": end}))

@@ -191,6 +191,94 @@ def test_pending_batch_prevents_duplicate_on_next_scheduled_run(summary, monkeyp
     summarize.assert_called_once()
 
 
+def test_large_backlog_processes_oldest_alerts_across_runs(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    alerts = [
+        {
+            "user": "bot",
+            "ts": f"{timestamp}.000000",
+            "text": "AIRFLOW TASK FAILURE error",
+        }
+        for timestamp in range(101, 206)
+    ]
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = [
+        {
+            "messages": list(reversed(alerts[50:])),
+            "response_metadata": {"next_cursor": "next"},
+        },
+        {"messages": list(reversed(alerts[:50]))},
+        {"messages": []},
+        {"messages": list(reversed(alerts[100:]))},
+        {"messages": []},
+    ]
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    summarize = Mock(return_value="Issue")
+    monkeypatch.setattr(module.bedrock_failure_summary, "summarize_alerts", summarize)
+
+    module.summarize_failures(datetime.fromtimestamp(300, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "200.000000"
+    first_batch = summarize.call_args.args[0]
+    assert len(first_batch) == 100
+    assert first_batch[0]["ts"] == "101.000000"
+    assert first_batch[-1]["ts"] == "200.000000"
+    expected_id = module.hashlib.sha256(b"100.000000:200.000000").hexdigest()[:16]
+    assert expected_id in slack.chat_postMessage.call_args.kwargs["text"]
+
+    module.summarize_failures(datetime.fromtimestamp(400, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "400.000000"
+    assert [item["ts"] for item in summarize.call_args.args[0]] == [
+        f"{timestamp}.000000" for timestamp in range(201, 206)
+    ]
+    assert slack.chat_postMessage.call_count == 2
+
+
+def test_backlog_retry_uses_the_trimmed_pending_cutoff(summary, monkeypatch):
+    module, values = summary
+    values[module.WATERMARK_KEY] = "100.000000"
+    original_set = module.Variable.set
+
+    def fail_first_watermark_write(key, value):
+        if key == module.WATERMARK_KEY and value == "200.000000":
+            monkeypatch.setattr(module.Variable, "set", original_set)
+            raise RuntimeError("watermark write failed")
+        original_set(key, value)
+
+    monkeypatch.setattr(module.Variable, "set", fail_first_watermark_write)
+    alerts = [
+        {
+            "user": "bot",
+            "ts": f"{timestamp}.000000",
+            "text": "AIRFLOW TASK FAILURE error",
+        }
+        for timestamp in range(101, 206)
+    ]
+    batch_id = module.hashlib.sha256(b"100.000000:200.000000").hexdigest()[:16]
+    slack = Mock()
+    slack.auth_test.return_value = {"user_id": "bot"}
+    slack.conversations_history.side_effect = [
+        {"messages": alerts},
+        {"messages": []},
+        {
+            "messages": [
+                {"user": "bot", "text": f"🔍 Airflow failure summary [{batch_id}]"}
+            ]
+        },
+    ]
+    monkeypatch.setattr(module, "WebClient", lambda **kwargs: slack)
+    monkeypatch.setattr(
+        module.bedrock_failure_summary, "summarize_alerts", lambda alerts: "Issue"
+    )
+
+    with pytest.raises(RuntimeError, match="watermark write failed"):
+        module.summarize_failures(datetime.fromtimestamp(300, timezone.utc))
+    module.summarize_failures(datetime.fromtimestamp(400, timezone.utc))
+    assert values[module.WATERMARK_KEY] == "200.000000"
+    slack.chat_postMessage.assert_called_once()
+
+
 def test_completed_pending_batch_is_cleared_after_watermark_was_saved(
     summary, monkeypatch
 ):

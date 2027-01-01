@@ -284,6 +284,22 @@ def test_default_sonnet_has_room_for_reasoning(summary, monkeypatch):
     assert request["additionalModelRequestFields"]["output_config"]["effort"] == "low"
 
 
+def test_long_summary_is_not_truncated(summary, monkeypatch):
+    module, _ = summary
+    bedrock = module.bedrock_failure_summary
+    issue = "Issue: " + "detail " * 40 + "important ending"
+    check = "Check: " + "step " * 50 + "final action"
+    runtime = Mock()
+    runtime.converse.return_value = {
+        "stopReason": "end_turn",
+        "output": {"message": {"content": [{"text": issue + "\n\n" + check}]}},
+    }
+    monkeypatch.setattr(bedrock, "aws_client", lambda *args, **kwargs: runtime)
+    monkeypatch.setattr(bedrock.diagnostic_database, "configured_tables", lambda: [])
+    result = bedrock.summarize_alerts([{"text": "failure"}])
+    assert result == issue + "\n\n" + check
+
+
 def test_model_selects_fund_diagnostic(summary, monkeypatch):
     module, _ = summary
     bedrock = module.bedrock_failure_summary

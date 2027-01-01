@@ -287,7 +287,7 @@ def _run_tool(call, tables):
 
 
 def summarize_alerts(alerts, *, compact=True):
-    model = os.getenv("BEDROCK_MODEL_ID", "us.amazon.nova-micro-v1:0")
+    model = os.getenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5-5")
     key = os.getenv("BEDROCK_ACCESS_KEY_ID")
     secret = os.getenv("BEDROCK_SECRET_ACCESS_KEY")
     if bool(key) != bool(secret):

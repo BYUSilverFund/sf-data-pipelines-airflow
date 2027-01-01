@@ -38,6 +38,21 @@ def summary(monkeypatch):
     return module, values
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Authorization: Bearer sample-secret-value",
+        '{"Authorization": "Bearer sample-secret-value"}',
+        "Authorization: Basic sample-secret-value",
+    ],
+)
+def test_redact_authorization_credentials(summary, message):
+    module, _ = summary
+    result = module._redact(message)
+    assert "sample-secret-value" not in result
+    assert "[REDACTED]" in result
+
+
 def test_summary_and_watermark(summary, monkeypatch):
     module, values = summary
     values[module.WATERMARK_KEY] = "100.000000"
@@ -251,7 +266,7 @@ def test_tool_config_remains_present_after_tool_budget(summary, monkeypatch):
     assert all("toolConfig" in call.kwargs for call in runtime.converse.call_args_list)
 
 
-def test_sonnet_has_room_for_reasoning(summary, monkeypatch):
+def test_default_sonnet_has_room_for_reasoning(summary, monkeypatch):
     module, _ = summary
     bedrock = module.bedrock_failure_summary
     runtime = Mock()
@@ -259,11 +274,12 @@ def test_sonnet_has_room_for_reasoning(summary, monkeypatch):
         "stopReason": "end_turn",
         "output": {"message": {"content": [{"text": "Cause: unknown\nCheck: logs"}]}},
     }
-    monkeypatch.setenv("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-5-5")
+    monkeypatch.delenv("BEDROCK_MODEL_ID", raising=False)
     monkeypatch.setattr(bedrock, "aws_client", lambda *args, **kwargs: runtime)
     monkeypatch.setattr(bedrock.diagnostic_database, "configured_tables", lambda: [])
     bedrock.summarize_alerts([{"text": "failure"}])
     request = runtime.converse.call_args.kwargs
+    assert request["modelId"] == "us.anthropic.claude-sonnet-5-5"
     assert request["inferenceConfig"]["maxTokens"] == 4096
     assert request["additionalModelRequestFields"]["output_config"]["effort"] == "low"
 

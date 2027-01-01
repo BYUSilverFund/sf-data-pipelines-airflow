@@ -36,7 +36,8 @@ the window being posted so later runs can avoid duplicate summaries. Do not
 configure either variable via an environment variable, which would override
 updates. The DAG sends alert text
 to Bedrock after basic redaction; review alert contents before enabling it.
-Summaries are suggestions, and failures over 100 alerts require intervention.
+Summaries are suggestions. Runs process at most 100 new alerts; later runs
+continue any backlog.
 
 Database diagnostics use the existing `DB_*` connection settings. The model
 selects from predefined tables and columns and supplies structured filters;

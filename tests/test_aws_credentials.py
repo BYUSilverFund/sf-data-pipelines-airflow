@@ -21,7 +21,9 @@ def test_role_credentials_take_precedence(s3_module, monkeypatch):
     monkeypatch.setattr(s3_module.boto3, "Session", lambda **kwargs: boto_session)
     client = s3_module.aws_client("bedrock-runtime", "key", "secret", "us-west-2")
     assert client is boto_session.client.return_value
-    boto_session.client.assert_called_once_with("bedrock-runtime", region_name="us-west-2")
+    boto_session.client.assert_called_once_with(
+        "bedrock-runtime", region_name="us-west-2"
+    )
 
 
 def test_missing_role_falls_back_to_keys(s3_module, monkeypatch):
@@ -33,5 +35,8 @@ def test_missing_role_falls_back_to_keys(s3_module, monkeypatch):
     monkeypatch.setattr(s3_module.boto3, "client", client)
     s3_module.aws_client("s3", "key", "secret", "us-west-2")
     client.assert_called_once_with(
-        "s3", aws_access_key_id="key", aws_secret_access_key="secret", region_name="us-west-2"
+        "s3",
+        aws_access_key_id="key",
+        aws_secret_access_key="secret",
+        region_name="us-west-2",
     )

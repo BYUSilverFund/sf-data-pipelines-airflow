@@ -133,22 +133,32 @@ def inspect_fund_freshness():
     """Return the latest data date for each active fund and table."""
     with closing(_connection()) as conn, conn.cursor() as cur:
         freshness = {}
-        for table, date_column in (("delta_nav", "date"), ("positions", "report_date"),
-                                   ("holding_returns", "date"), ("fund_returns", "date")):
-            cur.execute(sql.SQL(
-                "SELECT client_account_id, MAX({}) FROM public.{} "
-                "WHERE client_account_id = ANY(%s) GROUP BY client_account_id"
-            ).format(sql.Identifier(date_column), sql.Identifier(table)), (list(ACTIVE_FUNDS),))
+        for table, date_column in (
+            ("delta_nav", "date"),
+            ("positions", "report_date"),
+            ("holding_returns", "date"),
+            ("fund_returns", "date"),
+        ):
+            cur.execute(
+                sql.SQL(
+                    "SELECT client_account_id, MAX({}) FROM public.{} "
+                    "WHERE client_account_id = ANY(%s) GROUP BY client_account_id"
+                ).format(sql.Identifier(date_column), sql.Identifier(table)),
+                (list(ACTIVE_FUNDS),),
+            )
             dates = dict(cur.fetchall())
-            freshness[table] = {name: str(dates[account]) if account in dates else None
-                                for account, name in ACTIVE_FUNDS.items()}
+            freshness[table] = {
+                name: str(dates[account]) if account in dates else None
+                for account, name in ACTIVE_FUNDS.items()
+            }
     return {"fund_latest_dates_current_snapshot": freshness}
 
 
 def inspect_aggregate_returns():
     """Find mismatched aggregate returns and funds missing on those dates."""
     with closing(_connection()) as conn, conn.cursor() as cur:
-        cur.execute("""
+        cur.execute(
+            """
             WITH daily AS (
                 SELECT date, SUM(starting_value) AS starting, SUM(ending_value) AS ending,
                        SUM(deposits_withdrawals) AS cash
@@ -159,28 +169,41 @@ def inspect_aggregate_returns():
             WHERE d.starting > 0
               AND ABS(f.return-(d.ending-d.starting-d.cash)/d.starting) > 0.005
             ORDER BY f.date DESC LIMIT 5
-        """, (PAPER_ACCOUNT,))
+        """,
+            (PAPER_ACCOUNT,),
+        )
         mismatch_rows = cur.fetchall()
         mismatches = []
         for mismatch_date, actual, expected in mismatch_rows:
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT client_account_id FROM public.delta_nav
                 WHERE date = %s AND client_account_id = ANY(%s)
-            """, (mismatch_date, list(ACTIVE_FUNDS)))
+            """,
+                (mismatch_date, list(ACTIVE_FUNDS)),
+            )
             present = {row[0] for row in cur.fetchall()}
-            cur.execute("""
+            cur.execute(
+                """
                 SELECT client_account_id FROM public.delta_nav
                 WHERE date = (SELECT MAX(date) FROM public.delta_nav WHERE date < %s)
                   AND client_account_id = ANY(%s)
-            """, (mismatch_date, list(ACTIVE_FUNDS)))
+            """,
+                (mismatch_date, list(ACTIVE_FUNDS)),
+            )
             previous = {row[0] for row in cur.fetchall()}
-            mismatches.append({
-                "date": str(mismatch_date),
-                "actual_return": str(actual),
-                "expected_return": str(expected),
-                "missing_funds_previously_present": [ACTIVE_FUNDS[a] for a in ACTIVE_FUNDS
-                                                     if a in previous and a not in present],
-            })
+            mismatches.append(
+                {
+                    "date": str(mismatch_date),
+                    "actual_return": str(actual),
+                    "expected_return": str(expected),
+                    "missing_funds_previously_present": [
+                        ACTIVE_FUNDS[a]
+                        for a in ACTIVE_FUNDS
+                        if a in previous and a not in present
+                    ],
+                }
+            )
     return {"return_mismatches_current_snapshot": mismatches}
 
 

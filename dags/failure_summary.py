@@ -39,8 +39,8 @@ def _history(client, channel, oldest, latest=None):
 def _redact(text):
     text = re.sub(r"(?i)\b(?:bearer|basic)[ \t]+[^\s,;\"']+", "[REDACTED]", text)
     text = re.sub(
-        r"(?i)(password|secret|token|api[_-]?key|authorization)\s*[:=]\s*[^\s,;]+",
-        r"\1=[REDACTED]",
+        r'''(?i)(["']?)([a-z0-9_.-]*(?:password|secret|token|api[_-]?key|authorization)[a-z0-9_.-]*)\1\s*[:=]\s*(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,;}\]]+)''',
+        r"\2=[REDACTED]",
         text,
     )
     text = re.sub(

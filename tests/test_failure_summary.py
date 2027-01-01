@@ -53,6 +53,25 @@ def test_redact_authorization_credentials(summary, message):
     assert "[REDACTED]" in result
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "{'password': 'sample-secret-value'}",
+        '{"password": "sample-secret-value with spaces"}',
+        "{'api_key': 'sample-secret-value', 'status': 'failed'}",
+        '{"USER_SECRET_ACCESS_KEY": "sample-secret-value"}',
+        "access_token = 'sample-secret-value'",
+        r'{"password": "sample-secret-value\"suffix"}',
+        "password=sample-secret-value",
+    ],
+)
+def test_redact_quoted_and_prefixed_secrets(summary, message):
+    module, _ = summary
+    result = module._redact(message)
+    assert "sample-secret-value" not in result
+    assert "[REDACTED]" in result
+
+
 def test_summary_and_watermark(summary, monkeypatch):
     module, values = summary
     values[module.WATERMARK_KEY] = "100.000000"
